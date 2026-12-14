@@ -1,0 +1,55 @@
+# Фоновая инфраструктура проекта AtikRota (только готовые официальные образы без собственных Dockerfile)
+# Серверная часть Python (FastAPI) запускается напрямую в ОС Windows через backend/.venv
+
+services:
+  # Реляционная СУБД PostgreSQL 16 (без PostGIS; все 15 таблиц создаются из sema.sql)
+  veritabani:
+    image: postgres:16-alpine
+    container_name: atikrota_veritabani
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${VERITABANI_ADI}
+      POSTGRES_USER: ${VERITABANI_KULLANICI}
+      POSTGRES_PASSWORD: ${VERITABANI_SIFRE}
+      TZ: Europe/Istanbul
+    ports:
+      - "${VERITABANI_PORT}:5432"
+    volumes:
+      - postgres_verisi:/var/lib/postgresql/data
+      - ./backend/uygulama/veri_katmani/sema.sql:/docker-entrypoint-initdb.d/01_sema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${VERITABANI_KULLANICI} -d ${VERITABANI_ADI}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Локальный дорожный маршрутизатор OSRM на вырезанном графе провинции Бартын (bartin.osm.pbf)
+  osrm:
+    image: osrm/osrm-backend:latest
+    container_name: atikrota_osrm
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    volumes:
+      - osrm_verisi:/data
+      - ./harita_verisi:/harita_verisi:ro
+    entrypoint: ["/bin/sh", "-c"]
+    # При первом старте автоматически индексирует bartin.osm.pbf по алгоритму MLD и поднимает сервер с лимитом таблицы 1000 точек
+    command:
+      - |
+        set -e
+        if [ ! -f /data/bartin.osrm.cell_metrics ] && [ ! -f /data/bartin.osrm.mldgr ]; then
+          if [ ! -f /harita_verisi/bartin.osm.pbf ]; then
+            echo "HATA: /harita_verisi/bartin.osm.pbf dosyası bulunamadı. Önce harita_verisi/bartin_indir_ve_hazirla.py betiğini çalıştırın." >&2
+            exit 1
+          fi
+          cp /harita_verisi/bartin.osm.pbf /data/bartin.osm.pbf
+          osrm-extract -p /opt/car.lua /data/bartin.osm.pbf
+          osrm-partition /data/bartin.osrm
+          osrm-customize /data/bartin.osrm
+        fi
+        exec osrm-routed --algorithm mld --max-table-size 1000 --max-viaroute-size 1000 --port 5000 /data/bartin.osrm
+
+volumes:
+  postgres_verisi:
+  osrm_verisi:

@@ -1,0 +1,15 @@
+# Локальное виртуальное окружение Python и кэши байткода
+backend/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Локальные секреты окружения
+.env
+
+# Скомпилированные бинарные индексы OSRM на диске (если запускались вне Docker-тома)
+harita_verisi/*.osrm*
+
+# Загруженные водителями фотографии препятствий (кроме маркера директории)
+backend/media/engeller/*
+!backend/media/engeller/.gitkeep
